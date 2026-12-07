@@ -1,0 +1,165 @@
+blueprint:
+  name: Garage Door Discord Monitor v2
+  description: >-
+    Sends Discord alerts after a door stays open. Requires the companion
+    rest_command.discord_garage_webhook. To test, enable Test notification,
+    save, and select Run actions. Disable test mode and save after testing.
+    Webhook URLs are secrets; access to automation configuration must be trusted.
+  domain: automation
+  homeassistant:
+    min_version: 2024.10.0
+  input:
+    garage_settings:
+      name: Garage door settings
+      icon: mdi:garage
+      input:
+        door:
+          name: Garage door sensor
+          selector:
+            entity:
+              filter:
+                - domain: binary_sensor
+    discord_settings:
+      name: Discord webhook
+      icon: mdi:message-text
+      input:
+        webhook_url:
+          name: Discord webhook URL
+          description: Paste the full Discord webhook URL. Keep it private.
+          selector:
+            text:
+              type: url
+        open_message:
+          name: Open warning message
+          default: '🚨 Garage door is still OPEN! Please close it.'
+          selector:
+            text:
+              multiline: true
+        closed_message:
+          name: Closed confirmation message
+          default: '✅ Garage door is now CLOSED.'
+          selector:
+            text:
+              multiline: true
+    alert_settings:
+      name: Alert settings
+      icon: mdi:timer-outline
+      input:
+        initial_delay:
+          name: Minutes before first warning
+          default: 5
+          selector:
+            number:
+              min: 1
+              max: 120
+              mode: box
+              unit_of_measurement: min
+        repeat_enabled:
+          name: Repeat warnings
+          default: true
+          selector:
+            boolean: {}
+        repeat_delay:
+          name: Minutes between warnings
+          default: 5
+          selector:
+            number:
+              min: 1
+              max: 120
+              mode: box
+              unit_of_measurement: min
+        closed_enabled:
+          name: Send closed confirmation
+          default: true
+          selector:
+            boolean: {}
+    test_settings:
+      name: Testing
+      icon: mdi:test-tube
+      input:
+        test_enabled:
+          name: Test notification mode
+          description: Enable, save, then Run actions to send a test. Disable and save afterwards. Automatic alerts are paused in test mode.
+          default: false
+          selector:
+            boolean: {}
+        test_message:
+          name: Test message
+          default: '🧪 Discord webhook test successful. Garage door monitor is online.'
+          selector:
+            text:
+              multiline: true
+variables:
+  door_entity: !input door
+  webhook: !input webhook_url
+  warning: !input open_message
+  confirmation: !input closed_message
+  repeat_alerts: !input repeat_enabled
+  confirm_closed: !input closed_enabled
+  test_mode: !input test_enabled
+  test_text: !input test_message
+triggers:
+  - trigger: state
+    entity_id: !input door
+    to: 'on'
+    for:
+      minutes: !input initial_delay
+    id: door_open
+conditions: []
+actions:
+  - choose:
+      - conditions: '{{ test_mode }}'
+        sequence:
+          - condition: template
+            value_template: '{{ trigger is not defined or trigger.platform is not defined }}'
+          - action: rest_command.discord_garage_webhook
+            data:
+              webhook_url: '{{ webhook }}'
+              message: '{{ test_text }}'
+    default:
+      - condition: template
+        value_template: '{{ trigger is defined and trigger.id | default("") == "door_open" }}'
+      - condition: state
+        entity_id: !input door
+        state: 'on'
+      - action: rest_command.discord_garage_webhook
+        data:
+          webhook_url: '{{ webhook }}'
+          message: '{{ warning }}'
+      - if:
+          - condition: template
+            value_template: '{{ repeat_alerts }}'
+        then:
+          - repeat:
+              while:
+                - condition: state
+                  entity_id: !input door
+                  state: 'on'
+              sequence:
+                - wait_template: '{{ not is_state(door_entity, "on") }}'
+                  timeout:
+                    minutes: !input repeat_delay
+                  continue_on_timeout: true
+                - if:
+                    - condition: template
+                      value_template: '{{ not wait.completed and is_state(door_entity, "on") }}'
+                  then:
+                    - action: rest_command.discord_garage_webhook
+                      data:
+                        webhook_url: '{{ webhook }}'
+                        message: '{{ warning }}'
+        else:
+          - if:
+              - condition: template
+                value_template: '{{ confirm_closed }}'
+            then:
+              - wait_template: '{{ not is_state(door_entity, "on") }}'
+      - if:
+          - condition: template
+            value_template: '{{ confirm_closed and is_state(door_entity, "off") }}'
+        then:
+          - action: rest_command.discord_garage_webhook
+            data:
+              webhook_url: '{{ webhook }}'
+              message: '{{ confirmation }}'
+mode: restart

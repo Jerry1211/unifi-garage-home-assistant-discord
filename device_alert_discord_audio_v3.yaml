@@ -1,0 +1,218 @@
+blueprint:
+  name: Device Alert Monitor v3 - Discord and Audio
+  description: Monitor a state or numeric threshold for a duration. Send Discord and optional audio alerts once or repeatedly, then notify on recovery.
+  domain: automation
+  homeassistant:
+    min_version: 2024.6.0
+  input:
+    monitor:
+      name: 1. Device and trigger
+      input:
+        watched:
+          name: Entity to monitor
+          selector:
+            entity: {}
+        comparison:
+          name: Comparison
+          default: state
+          selector:
+            select:
+              options:
+                - {label: State equals, value: state}
+                - {label: Numeric above, value: above}
+                - {label: Numeric below, value: below}
+                - {label: Numeric between (exclusive), value: between}
+        wanted:
+          name: State to match
+          description: Use on for an open garage door, off for closed. Ignored for numeric comparisons.
+          default: 'on'
+          selector:
+            text: {}
+        lower:
+          name: Lower threshold (Above)
+          default: 0
+          selector:
+            number: {min: -1000000, max: 1000000, step: 0.01, mode: box}
+        upper:
+          name: Upper threshold (Below)
+          default: 100
+          selector:
+            number: {min: -1000000, max: 1000000, step: 0.01, mode: box}
+        duration:
+          name: Minutes condition must remain true
+          default: 5
+          selector:
+            number: {min: 0, max: 1440, step: 1, mode: box, unit_of_measurement: min}
+    discord:
+      name: 2. Discord webhooks
+      input:
+        open_url:
+          name: Open / alert webhook URL
+          description: Leave blank to disable alert messages.
+          default: ''
+          selector:
+            text: {type: password}
+        close_url:
+          name: Close / recovery webhook URL
+          description: Leave blank to disable recovery messages. May be the same as the alert URL.
+          default: ''
+          selector:
+            text: {type: password}
+        open_message:
+          name: Open / alert message
+          default: '🚨 Garage door is still OPEN!'
+          selector:
+            text: {multiline: true}
+        close_message:
+          name: Close / recovery message
+          default: '✅ Garage door is now CLOSED.'
+          selector:
+            text: {multiline: true}
+    playback:
+      name: 3. Alert frequency
+      input:
+        frequency:
+          name: Play once or loop
+          default: once
+          selector:
+            select:
+              options:
+                - {label: Once, value: once}
+                - {label: Loop until condition clears, value: loop}
+        interval:
+          name: Repeat interval (minutes)
+          default: 5
+          selector:
+            number: {min: 1, max: 1440, step: 1, mode: box, unit_of_measurement: min}
+    audio:
+      name: 4. Sound playback
+      input:
+        players:
+          name: Media players / speakers
+          default: []
+          selector:
+            entity:
+              filter:
+                - domain: media_player
+              multiple: true
+        open_sound:
+          name: Alert sound URI
+          description: 'Example: media-source://media_source/local/garage_open.wav. Leave blank for no sound.'
+          default: ''
+          selector:
+            text: {}
+        close_sound:
+          name: Recovery sound URI
+          default: ''
+          selector:
+            text: {}
+        volume:
+          name: Playback volume percent (-1 keeps current volume)
+          default: -1
+          selector:
+            number: {min: -1, max: 100, step: 1, mode: box}
+mode: restart
+trigger_variables:
+  watched_entity: !input watched
+  compare: !input comparison
+  expected: !input wanted
+  low: !input lower
+  high: !input upper
+variables:
+  watched_entity: !input watched
+  compare: !input comparison
+  expected: !input wanted
+  low: !input lower
+  high: !input upper
+  alert_url: !input open_url
+  recovery_url: !input close_url
+  alert_text: !input open_message
+  recovery_text: !input close_message
+  repeat_mode: !input frequency
+  speakers: !input players
+  alert_audio: !input open_sound
+  recovery_audio: !input close_sound
+  speaker_volume: !input volume
+trigger:
+  - platform: template
+    value_template: &matches >-
+      {% set s = states(watched_entity) %}
+      {{ s not in ['unknown','unavailable'] and
+         ((compare == 'state' and s == expected) or
+          (is_number(s) and ((compare == 'above' and s|float > low|float) or
+           (compare == 'below' and s|float < high|float) or
+           (compare == 'between' and low|float < s|float < high|float)))) }}
+    for:
+      minutes: !input duration
+action:
+  - condition: template
+    value_template: *matches
+  - if:
+      - condition: template
+        value_template: '{{ speakers | length > 0 and speaker_volume | float >= 0 and (alert_audio | length > 0 or recovery_audio | length > 0) }}'
+    then:
+      - service: media_player.volume_set
+        continue_on_error: true
+        target:
+          entity_id: '{{ speakers }}'
+        data:
+          volume_level: '{{ speaker_volume | float / 100 }}'
+  - repeat:
+      sequence:
+        - if:
+            - condition: template
+              value_template: '{{ alert_url | length > 0 }}'
+          then:
+            - service: rest_command.device_alert_discord
+              continue_on_error: true
+              data:
+                webhook_url: '{{ alert_url }}'
+                message: '{{ alert_text }}'
+        - if:
+            - condition: template
+              value_template: '{{ speakers | length > 0 and alert_audio | length > 0 }}'
+          then:
+            - service: media_player.play_media
+              continue_on_error: true
+              target:
+                entity_id: '{{ speakers }}'
+              data:
+                media_content_id: '{{ alert_audio }}'
+                media_content_type: music
+        - choose:
+            - conditions: '{{ repeat_mode == "loop" }}'
+              sequence:
+                - wait_template: &cleared >-
+                    {% set s = states(watched_entity) %}
+                    {{ s not in ['unknown','unavailable'] and (compare == 'state' or is_number(s)) and not
+                       ((compare == 'state' and s == expected) or
+                        (is_number(s) and ((compare == 'above' and s|float > low|float) or
+                         (compare == 'below' and s|float < high|float) or
+                         (compare == 'between' and low|float < s|float < high|float)))) }}
+                  timeout:
+                    minutes: !input interval
+          default:
+            - wait_template: *cleared
+      until:
+        - condition: template
+          value_template: *cleared
+  - if:
+      - condition: template
+        value_template: '{{ recovery_url | length > 0 }}'
+    then:
+      - service: rest_command.device_alert_discord
+        continue_on_error: true
+        data:
+          webhook_url: '{{ recovery_url }}'
+          message: '{{ recovery_text }}'
+  - if:
+      - condition: template
+        value_template: '{{ speakers | length > 0 and recovery_audio | length > 0 }}'
+    then:
+      - service: media_player.play_media
+        continue_on_error: true
+        target:
+          entity_id: '{{ speakers }}'
+        data:
+          media_content_id: '{{ recovery_audio }}'
+          media_content_type: music
