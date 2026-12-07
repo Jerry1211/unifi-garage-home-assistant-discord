@@ -1,0 +1,6 @@
+rest_command:
+  device_alert_discord:
+    url: '{{ webhook_url }}'
+    method: POST
+    content_type: application/json
+    payload: '{{ {"content": message} | to_json }}'
