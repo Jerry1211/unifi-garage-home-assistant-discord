@@ -1,0 +1,57 @@
+blueprint:
+  name: Garage Door Discord Monitor
+  description: Notify after a continuous open period, repeat until closed, then confirm closure. Requires rest_command.discord_garage.
+  domain: automation
+  input:
+    door:
+      name: Garage door sensor
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+    initial_delay:
+      name: Minutes before first warning
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 120
+          unit_of_measurement: min
+          mode: box
+    repeat_delay:
+      name: Minutes between warnings
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 120
+          unit_of_measurement: min
+          mode: box
+triggers:
+  - trigger: state
+    entity_id: !input door
+    to: 'on'
+    for:
+      minutes: !input initial_delay
+actions:
+  - repeat:
+      while:
+        - condition: state
+          entity_id: !input door
+          state: 'on'
+      sequence:
+        - action: rest_command.discord_garage
+          data:
+            message: '🚨 Your garage door is still OPEN!'
+        - wait_template: "{{ not is_state(door_entity, 'on') }}"
+          timeout:
+            minutes: !input repeat_delay
+  - condition: state
+    entity_id: !input door
+    state: 'off'
+  - action: rest_command.discord_garage
+    data:
+      message: '✅ Your garage door is now CLOSED.'
+variables:
+  door_entity: !input door
+mode: single
