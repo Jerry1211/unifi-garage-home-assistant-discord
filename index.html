@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Garage Door - Setup preview</title>
+  <style>
+    :root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; color: #203047; background: #f3f5f8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 1100px; margin: auto; padding: 32px 20px; }
+    h1 { margin: 0; font-size: 28px; }
+    h2 { font-size: 18px; margin: 0 0 16px; }
+    p { margin: 8px 0; }
+    .muted, small { color: #59677b; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px); gap: 24px; margin-top: 24px; align-items: start; }
+    fieldset, .card { background: white; border: 1px solid #dbe1e9; border-radius: 12px; padding: 20px; margin: 0 0 16px; min-width: 0; }
+    legend { font-weight: 700; padding: 0 8px; }
+    label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+    input:not([type="checkbox"]):not([type="range"]), select, textarea { width: 100%; font: inherit; padding: 10px 12px; border: 1px solid #bac5d4; border-radius: 6px; background: white; color: inherit; }
+    input[type="range"] { width: 100%; accent-color: #1766bd; }
+    input[type="checkbox"] { width: 18px; height: 18px; accent-color: #1766bd; }
+    .field { margin-bottom: 16px; }
+    .field:last-child { margin-bottom: 0; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .toggle { display: flex; gap: 10px; align-items: center; margin-bottom: 16px; }
+    .toggle label { margin: 0; }
+    small { display: block; font-weight: 400; margin-top: 5px; }
+    :disabled { opacity: .55; }
+    :focus-visible { outline: 3px solid #1766bd; outline-offset: 2px; }
+    aside { position: sticky; top: 20px; }
+    button { border: 1px solid #bac5d4; border-radius: 6px; padding: 9px 12px; font: inherit; background: white; color: #203047; cursor: pointer; }
+    button.primary { background: #1766bd; color: white; border-color: #1766bd; }
+    .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+    .badge { display: inline-block; background: #e9f2fc; color: #175b9c; border-radius: 20px; padding: 3px 10px; font-size: 13px; }
+    .preview { padding: 12px; border-left: 3px solid #1766bd; background: #f5f8fc; margin-top: 12px; overflow-wrap: anywhere; }
+    .preview strong { font-size: 13px; display: block; margin-bottom: 4px; }
+    #events { padding-left: 20px; font-size: 14px; }
+    #events li { margin-bottom: 12px; overflow-wrap: anywhere; white-space: pre-line; }
+    details { margin: 20px 0; font-size: 14px; }
+    summary { cursor: pointer; font-weight: 600; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #edf1f6; padding: 12px; border-radius: 6px; }
+    #error { color: #a52222; font-size: 14px; }
+    @media (max-width: 760px) { .layout { grid-template-columns: 1fr; } aside { position: static; } }
+    @media (max-width: 420px) { .row { grid-template-columns: 1fr; gap: 0; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Garage Door</h1>
+  <p class="muted">Open. Closed. Left open too long. That's it.</p>
+  <p><span class="badge">Interactive preview</span> No connection to Home Assistant. No webhooks or audio are sent.</p>
+  <div class="layout">
+    <form id="settings">
+      <fieldset>
+        <legend>Device</legend>
+        <div class="field">
+          <label for="contact">Select device</label>
+          <select id="contact"><option value="binary_sensor.garage">Garage door contact</option><option value="binary_sensor.side_door">Side door contact</option></select>
+          <small>Example devices for this preview. In Home Assistant, select your own device.</small>
+        </div>
+        <div class="row">
+          <div class="field"><label for="open-state">Open state is</label><input id="open-state" value="on" required></div>
+          <div class="field"><label for="closed-state">Closed state is</label><input id="closed-state" value="off" required></div>
+        </div>
+        <small>Most contact sensors use on for open and off for closed.</small>
+      </fieldset>
+      <fieldset>
+        <legend>Discord webhook</legend>
+        <label for="webhook">Webhook URL</label>
+        <input id="webhook" type="password" placeholder="Paste your Discord webhook URL" autocomplete="off">
+        <small>Leave blank to disable Discord. Use a dummy URL here; nothing is sent or saved.</small>
+      </fieldset>
+      <fieldset>
+        <legend>Open state</legend>
+        <div class="toggle"><input id="open-enabled" type="checkbox" checked><label for="open-enabled">Enable</label></div>
+        <label for="open-message">Send message</label>
+        <input id="open-message" value="The garage door is open." required>
+      </fieldset>
+      <fieldset>
+        <legend>Closed state</legend>
+        <div class="toggle"><input id="closed-enabled" type="checkbox" checked><label for="closed-enabled">Enable</label></div>
+        <label for="closed-message">Send message</label>
+        <input id="closed-message" value="The garage door is closed." required>
+      </fieldset>
+      <fieldset>
+        <legend>Warnings</legend>
+        <div class="toggle"><input id="warnings-enabled" type="checkbox" checked><label for="warnings-enabled">Enable</label></div>
+        <div class="row">
+          <div class="field"><label for="warning-state">Monitor has been in state</label><input id="warning-state" value="on" required></div>
+          <div class="field"><label for="warning-minutes">For this many minutes</label><input id="warning-minutes" type="number" min="1" max="1440" step="1" value="5" required></div>
+        </div>
+        <div class="field">
+          <label for="warning-message">Send message</label>
+          <input id="warning-message" value="The garage door has been open for {minutes} minutes." required>
+          <small>{minutes} counts upwards: 5 minutes, 6 minutes, 7 minutes...</small>
+        </div>
+        <div class="row">
+          <div class="field"><label for="warning-count">Total warnings to send</label><input id="warning-count" type="number" min="0" max="1000" step="1" value="1" required><small>3 = first warning + 2 repeats. 0 = until state changes.</small></div>
+          <div class="field"><label for="warning-interval">Seconds between warnings</label><input id="warning-interval" type="number" min="1" max="3600" step="1" value="60" required><small>Repeats stop when the device changes state.</small></div>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>TTS</legend>
+        <div class="toggle"><input id="tts-enabled" type="checkbox"><label for="tts-enabled">Enable TTS?</label></div>
+        <div class="field"><label for="tts-message">TTS message</label><input id="tts-message" value="{message}" required><small>{message} speaks the notification above. You can also use {minutes}.</small></div>
+        <div class="field"><label for="tts-provider">TTS provider</label><select id="tts-provider" required><option value="">Select your provider</option><option value="tts.google_translate">Google Translate (example)</option><option value="tts.home_assistant_cloud">Home Assistant Cloud (example)</option></select><small>Home Assistant needs an installed provider to generate speech.</small></div>
+        <div class="field"><label for="speakers">Devices (multiple)</label><select id="speakers" multiple size="3"><option value="media_player.kitchen">Kitchen Google Home</option><option value="media_player.living_room">Living room Google Home</option><option value="media_player.bedroom">Bedroom Google Home</option></select><small>Use Ctrl/Cmd or Shift to select multiple devices.</small></div>
+        <div class="field"><label for="volume">Volume <output id="volume-value">60%</output></label><input id="volume" type="range" min="0" max="100" step="5" value="60"></div>
+      </fieldset>
+    </form>
+    <aside>
+      <section class="card">
+        <h2>What it will send</h2>
+        <div class="preview"><strong>Open</strong><span id="open-preview"></span></div>
+        <div class="preview"><strong>Closed</strong><span id="closed-preview"></span></div>
+        <div class="preview"><strong>Warning</strong><span id="warning-preview"></span></div>
+        <p id="delivery" class="muted"></p>
+      </section>
+      <section class="card">
+        <h2>Try it</h2>
+        <p id="demo-state"></p>
+        <div class="buttons">
+          <button id="simulate-open" type="button" class="primary">Open door</button>
+          <button id="simulate-closed" type="button">Close door</button>
+          <button id="advance" type="button">Advance 1 minute</button>
+          <button id="reset" type="button">Reset</button>
+        </div>
+        <p id="error" role="alert"></p>
+        <ol id="events" aria-live="polite"></ol>
+        <small>Simulated time only. Editing settings resets this demo.</small>
+      </section>
+      <details>
+        <summary>One-time Discord setup</summary>
+        <p>Merge this under rest_command in Home Assistant's configuration.yaml, check configuration, and restart.</p>
+        <pre>rest_command:
+  device_alert_discord:
+    url: '{{ webhook_url }}'
+    method: POST
+    content_type: application/json
+    payload: '{{ {"content": message} | to_json }}'</pre>
+        <p>Google Home devices also need access to Home Assistant's local URL. Recreate your automation when switching from the previous blueprint.</p>
+      </details>
+    </aside>
+  </div>
+</main>
+<script>
+  const get = id => document.getElementById(id);
+  const settings = get('settings');
+  let state, elapsed = 0, warnings = 0, nextWarning = 0;
+  const selectedSpeakers = () => Array.from(get('speakers').selectedOptions);
+  const substitute = (text, minutes) => text.replaceAll('{minutes}', String(minutes));
+  function reset() {
+    state = get('closed-state').value;
+    elapsed = warnings = 0;
+    nextWarning = Number(get('warning-minutes').value) * 60;
+    get('events').replaceChildren();
+    get('error').textContent = '';
+    showState();
+  }
+  function showState() {
+    get('demo-state').textContent = `State: ${state} | Time in state: ${Math.floor(elapsed / 60)} min ${elapsed % 60} sec`;
+  }
+  function update() {
+    const groups = [
+      ['open-enabled', ['open-message']],
+      ['closed-enabled', ['closed-message']],
+      ['warnings-enabled', ['warning-state', 'warning-minutes', 'warning-message', 'warning-count', 'warning-interval']],
+      ['tts-enabled', ['tts-message', 'tts-provider', 'speakers', 'volume']]
+    ];
+    for (const [toggle, fields] of groups) for (const field of fields) get(field).disabled = !get(toggle).checked;
+    get('open-preview').textContent = get('open-enabled').checked ? get('open-message').value : 'Disabled';
+    get('closed-preview').textContent = get('closed-enabled').checked ? get('closed-message').value : 'Disabled';
+    get('warning-preview').textContent = get('warnings-enabled').checked ? substitute(get('warning-message').value, get('warning-minutes').value) : 'Disabled';
+    get('volume-value').textContent = `${get('volume').value}%`;
+    const discord = get('webhook').value.trim() ? 'Discord enabled' : 'Discord disabled (webhook blank)';
+    const tts = get('tts-enabled').checked ? `TTS enabled: ${selectedSpeakers().length} devices` : 'TTS disabled';
+    get('delivery').textContent = `${discord}. ${tts}.`;
+    reset();
+  }
+  function valid() {
+    if (!settings.reportValidity()) return false;
+    const open = get('open-state').value, closed = get('closed-state').value;
+    if (!open.trim() || !closed.trim() || open === closed) {
+      get('error').textContent = 'Enter different, non-empty open and closed states.';
+      return false;
+    }
+    if (get('warnings-enabled').checked && !get('warning-state').value.trim()) {
+      get('error').textContent = 'Enter a warning state.';
+      return false;
+    }
+    const messages = [['open-enabled', 'open-message'], ['closed-enabled', 'closed-message'], ['warnings-enabled', 'warning-message'], ['tts-enabled', 'tts-message']];
+    if (messages.some(([toggle, field]) => get(toggle).checked && !get(field).value.trim())) {
+      get('error').textContent = 'Enter a message for each enabled notification.';
+      return false;
+    }
+    if (get('tts-enabled').checked && !selectedSpeakers().length) {
+      get('error').textContent = 'Select at least one TTS device.';
+      return false;
+    }
+    get('error').textContent = '';
+    return true;
+  }
+  function send(kind, input, seconds) {
+    const notification = substitute(get(input).value, Math.floor(seconds / 60));
+    const lines = [`${kind} at ${seconds}s: ${notification}`];
+    if (get('webhook').value.trim()) lines.push('Discord: simulated delivery');
+    if (get('tts-enabled').checked) {
+      const speech = substitute(get('tts-message').value.replaceAll('{message}', notification), Math.floor(seconds / 60));
+      lines.push(`TTS: ${speech}`, `Devices: ${selectedSpeakers().map(option => option.textContent).join(', ')} | Volume: ${get('volume').value}%`);
+    }
+    if (!get('webhook').value.trim() && !get('tts-enabled').checked) lines.push('No delivery enabled.');
+    const item = document.createElement('li');
+    item.textContent = lines.join('\\n');
+    get('events').append(item);
+  }
+  function changeState(target, kind, toggle, message) {
+    if (!valid() || state === target) return;
+    const previous = state;
+    state = target;
+    elapsed = warnings = 0;
+    nextWarning = Number(get('warning-minutes').value) * 60;
+    const expectedPrevious = kind === 'Open' ? get('closed-state').value : get('open-state').value;
+    if (previous === expectedPrevious && get(toggle).checked) send(kind, message, 0);
+    showState();
+  }
+  get('simulate-open').addEventListener('click', () => changeState(get('open-state').value, 'Open', 'open-enabled', 'open-message'));
+  get('simulate-closed').addEventListener('click', () => changeState(get('closed-state').value, 'Closed', 'closed-enabled', 'closed-message'));
+  get('advance').addEventListener('click', () => {
+    if (!valid()) return;
+    elapsed += 60;
+    const count = Number(get('warning-count').value);
+    if (get('warnings-enabled').checked && state === get('warning-state').value) {
+      while (elapsed >= nextWarning && (count === 0 || warnings < count)) {
+        send('Warning', 'warning-message', nextWarning);
+        warnings++;
+        nextWarning += Number(get('warning-interval').value);
+      }
+    }
+    showState();
+  });
+  get('reset').addEventListener('click', reset);
+  settings.addEventListener('input', update);
+  settings.addEventListener('change', update);
+  settings.addEventListener('submit', event => event.preventDefault());
+  update();
+</script>
+</body>
+</html>

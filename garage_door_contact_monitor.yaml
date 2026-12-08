@@ -1,26 +1,13 @@
 blueprint:
-  name: Garage Door Contact Monitor - Discord and Google Home TTS
+  name: Garage Door - Discord and TTS
   description: |
-    Send one notification when the contact opens (off -> on) or closes (on -> off).
-    After the open-duration threshold, send overdue notifications with the actual
-    elapsed open time. Only overdue notifications repeat; closing the door or
-    starting a new contact state cancels the old repeats.
+    Choose a device and its open/closed states (usually on/off).
+    Enable the messages you want. Warnings show the actual elapsed minutes;
+    use {minutes} in the warning message. TTS can speak the same message using
+    {message}, or your own text. Repeats stop when the monitored state changes.
 
-    Minutes and seconds are added together for the threshold. Overdue count is
-    the total number of notifications: 3 means the first alert plus 2 repeats;
-    0 means repeat until the door changes state. Discord and sound use the same
-    count and interval. Messages support {minutes} (whole elapsed minutes),
-    {seconds} (total elapsed seconds), and {duration} (minutes and seconds).
-    Elapsed time is recalculated before every notification.
-
-    Select multiple Google Cast media players and one installed TTS provider.
-    Choose Text to speech for each event that should speak. No selected speakers
-    disables TTS. Google Home devices must be able to reach Home Assistant's
-    local URL. Saved media playback remains optional.
-
-    For Discord, merge this into Home Assistant's configuration.yaml under the
-    existing rest_command key (do not duplicate that key), check configuration,
-    and restart Home Assistant:
+    Discord needs this one-time setup in Home Assistant's configuration.yaml.
+    Merge under an existing rest_command key, then check configuration and restart:
 
     ```yaml
     rest_command:
@@ -31,223 +18,93 @@ blueprint:
         payload: '{{ {"content": message} | to_json }}'
     ```
 
-    Verify rest_command.device_alert_discord in Developer Tools > Actions.
-    Leave the webhook blank to disable Discord. Webhook URLs are credentials;
-    keep configured automations and traces private. Delivery errors are logged.
-    The open timer resets on automation reload or Home Assistant restart.
-    Open and overdue sound can overlap; use an interval longer than the speech.
-    Manual Run actions is not a test; test by changing the contact state.
-    When updating an older automation, remove the obsolete opened_count,
-    opened_seconds, closed_count and closed_seconds inputs from its YAML.
+    Keep webhook URLs private. Google Home devices need access to Home Assistant's
+    local URL and an installed TTS provider. Test by changing the device state.
+    The warning timer resets when Home Assistant restarts or automations reload.
+    If replacing the previous version, recreate the automation with these new inputs.
   domain: automation
   homeassistant:
     min_version: 2024.10.0
   input:
-    door:
-      name: 1. Contact sensor
-      collapsed: false
-      input:
-        contact:
-          name: Garage door contact
-          selector:
-            entity:
-              filter:
-              - domain: binary_sensor
-        open_minutes:
-          name: Open-duration threshold - minutes
-          description: Added to the seconds below. Use 0 for a seconds-only threshold.
-          default: 5
-          selector:
-            number:
-              min: 0
-              max: 1440
-              step: 1
-              mode: box
-              unit_of_measurement: min
-        open_seconds:
-          name: Open-duration threshold - seconds
-          description: Added to the minutes above. For 30 seconds, set minutes to 0 and seconds to 30.
-          default: 0
-          selector:
-            number:
-              min: 0
-              max: 86400
-              step: 1
-              mode: box
-              unit_of_measurement: s
-    delivery:
-      name: 2. Discord and speakers
-      collapsed: false
-      input:
-        webhook:
-          name: Discord webhook URL
-          default: ''
-          selector:
-            text:
-              type: password
-        speakers:
-          name: Google Home speakers
-          default: []
-          selector:
-            entity:
-              filter:
-              - domain: media_player
-              multiple: true
-        tts_provider:
-          name: TTS provider
-          default: []
-          selector:
-            entity:
-              filter:
-              - domain: tts
-              multiple: true
-          description: Select one TTS provider.
-        volume:
-          name: Speaker volume
-          default: 0.6
-          selector:
-            number:
-              min: 0
-              max: 1
-              step: 0.05
-              mode: slider
+    contact:
+      name: Select device
+      selector:
+        entity: {}
+    open_state:
+      name: Open state is
+      default: 'on'
+      selector:
+        text: {}
+    closed_state:
+      name: Closed state is
+      default: 'off'
+      selector:
+        text: {}
+    webhook:
+      name: Discord webhook
+      description: Leave blank to disable Discord.
+      default: ''
+      selector:
+        text:
+          type: password
     opened:
-      name: 3. Door opened
-      collapsed: true
+      name: Open state
       input:
         opened_enabled:
-          name: Enable this event
-          default: true
-          selector:
-            boolean: {}
-        opened_discord:
-          name: Send Discord notification
+          name: Enable open message
           default: true
           selector:
             boolean: {}
         opened_message:
-          name: Discord message
+          name: Send message
           default: The garage door is open.
           selector:
             text: {}
-        opened_sound:
-          name: Sound type
-          default: tts
-          selector:
-            select:
-              options:
-              - label: No sound
-                value: none
-              - label: Text to speech
-                value: tts
-              - label: Choose saved media
-                value: media
-              mode: dropdown
-        opened_tts:
-          name: TTS announcement
-          default: The garage door is open.
-          selector:
-            text: {}
-        opened_media:
-          name: Select saved media
-          default: {}
-          selector:
-            media: {}
-          description: Open the media browser and choose your saved audio file. If no shared speakers are selected,
-            use the player chosen in this picker.
     closed:
-      name: 4. Door closed
-      collapsed: true
+      name: Closed state
       input:
         closed_enabled:
-          name: Enable this event
-          default: true
-          selector:
-            boolean: {}
-        closed_discord:
-          name: Send Discord notification
+          name: Enable closed message
           default: true
           selector:
             boolean: {}
         closed_message:
-          name: Discord message
+          name: Send message
           default: The garage door is closed.
           selector:
             text: {}
-        closed_sound:
-          name: Sound type
-          default: tts
-          selector:
-            select:
-              options:
-              - label: No sound
-                value: none
-              - label: Text to speech
-                value: tts
-              - label: Choose saved media
-                value: media
-              mode: dropdown
-        closed_tts:
-          name: TTS announcement
-          default: The garage door is closed.
-          selector:
-            text: {}
-        closed_media:
-          name: Select saved media
-          default: {}
-          selector:
-            media: {}
-          description: Open the media browser and choose your saved audio file. If no shared speakers are selected,
-            use the player chosen in this picker.
-    overdue:
-      name: 5. Door left open
-      collapsed: true
+    warnings:
+      name: Warnings
       input:
         overdue_enabled:
-          name: Enable this event
+          name: Enable warnings
           default: true
           selector:
             boolean: {}
-        overdue_discord:
-          name: Send Discord notification
-          default: true
+        warning_state:
+          name: Monitor has been in state
+          default: 'on'
           selector:
-            boolean: {}
+            text: {}
+        open_minutes:
+          name: For this many minutes
+          default: 5
+          selector:
+            number:
+              min: 1
+              max: 1440
+              step: 1
+              mode: box
+              unit_of_measurement: min
         overdue_message:
-          name: Discord message
-          description: Use {duration}, {minutes}, or {seconds} for the actual elapsed open time.
-          default: The garage door has been open for {duration}.
+          name: Send message
+          description: '{minutes} is the actual elapsed time, increasing on each repeat.'
+          default: The garage door has been open for {minutes} minutes.
           selector:
             text: {}
-        overdue_sound:
-          name: Sound type
-          default: tts
-          selector:
-            select:
-              options:
-              - label: No sound
-                value: none
-              - label: Text to speech
-                value: tts
-              - label: Choose saved media
-                value: media
-              mode: dropdown
-        overdue_tts:
-          name: TTS announcement
-          description: Use {duration}, {minutes}, or {seconds} for the actual elapsed open time.
-          default: The garage door has been open for {duration}.
-          selector:
-            text: {}
-        overdue_media:
-          name: Select saved media
-          default: {}
-          selector:
-            media: {}
-          description: Open the media browser and choose your saved audio file. If no shared speakers are selected,
-            use the player chosen in this picker.
         overdue_count:
-          name: Total overdue notifications (0 = until closed)
-          description: Includes the first alert. 3 sends once at the threshold, then repeats twice.
+          name: Total warnings to send
+          description: 3 means the first warning plus 2 repeats. 0 means until the state changes.
           default: 1
           selector:
             number:
@@ -255,10 +112,9 @@ blueprint:
               max: 1000
               step: 1
               mode: box
-              unit_of_measurement: times
         overdue_seconds:
-          name: Seconds between repeats
-          default: 10
+          name: Seconds between warnings
+          default: 60
           selector:
             number:
               min: 1
@@ -266,173 +122,169 @@ blueprint:
               step: 1
               mode: box
               unit_of_measurement: s
-mode: parallel
-max: 20
+    tts:
+      name: TTS
+      input:
+        tts_enabled:
+          name: Enable TTS
+          default: false
+          selector:
+            boolean: {}
+        tts_message:
+          name: TTS message
+          description: Use {message} to speak the notification above. Also supports {minutes}.
+          default: '{message}'
+          selector:
+            text: {}
+        tts_provider:
+          name: TTS provider
+          description: Select your installed provider if TTS is enabled.
+          default: ''
+          selector:
+            entity:
+              filter:
+                - domain: tts
+        speakers:
+          name: Devices
+          default: []
+          selector:
+            entity:
+              filter:
+                - domain: media_player
+              multiple: true
+        volume:
+          name: Volume
+          default: 0.6
+          selector:
+            number:
+              min: 0
+              max: 1
+              step: 0.05
+              mode: slider
 variables:
-  contact: !input 'contact'
-  open_minutes: !input 'open_minutes'
-  open_seconds: !input 'open_seconds'
-  webhook: !input 'webhook'
-  speakers: !input 'speakers'
-  tts_provider: !input 'tts_provider'
-  volume: !input 'volume'
-  opened_enabled: !input 'opened_enabled'
-  opened_discord: !input 'opened_discord'
-  opened_message: !input 'opened_message'
-  opened_sound: !input 'opened_sound'
-  opened_tts: !input 'opened_tts'
-  opened_media: !input 'opened_media'
-  closed_enabled: !input 'closed_enabled'
-  closed_discord: !input 'closed_discord'
-  closed_message: !input 'closed_message'
-  closed_sound: !input 'closed_sound'
-  closed_tts: !input 'closed_tts'
-  closed_media: !input 'closed_media'
-  overdue_enabled: !input 'overdue_enabled'
-  overdue_discord: !input 'overdue_discord'
-  overdue_message: !input 'overdue_message'
-  overdue_sound: !input 'overdue_sound'
-  overdue_tts: !input 'overdue_tts'
-  overdue_media: !input 'overdue_media'
-  overdue_count: !input 'overdue_count'
-  overdue_seconds: !input 'overdue_seconds'
+  contact: !input contact
+  open_state: !input open_state
+  closed_state: !input closed_state
+  warning_state: !input warning_state
+  webhook: !input webhook
+  opened_enabled: !input opened_enabled
+  opened_message: !input opened_message
+  closed_enabled: !input closed_enabled
+  closed_message: !input closed_message
+  overdue_enabled: !input overdue_enabled
+  overdue_message: !input overdue_message
+  overdue_count: !input overdue_count
+  tts_enabled: !input tts_enabled
+  tts_message: !input tts_message
+  tts_provider: !input tts_provider
+  speakers: !input speakers
 triggers:
-- trigger: state
-  entity_id: !input 'contact'
-  from: 'off'
-  to: 'on'
-  id: opened
-- trigger: state
-  entity_id: !input 'contact'
-  from: 'on'
-  to: 'off'
-  id: closed
-- trigger: state
-  entity_id: !input 'contact'
-  to: 'on'
-  for:
-    minutes: !input 'open_minutes'
-    seconds: !input 'open_seconds'
-  id: overdue
+  - trigger: state
+    entity_id: !input contact
+    from: !input closed_state
+    to: !input open_state
+    id: opened
+  - trigger: state
+    entity_id: !input contact
+    from: !input open_state
+    to: !input closed_state
+    id: closed
+  - trigger: state
+    entity_id: !input contact
+    to: !input warning_state
+    for:
+      minutes: !input open_minutes
+    id: overdue
 conditions: []
 actions:
-- if:
+  - if:
+      - condition: template
+        value_template: '{{ trigger is not defined or trigger.id is not defined or trigger.id not in ["opened", "closed", "overdue"] }}'
+    then:
+      - stop: Test by changing the device state, not by running actions manually.
+        error: true
+  - if:
+      - condition: template
+        value_template: '{{ open_state | trim == "" or closed_state | trim == "" or open_state == closed_state or (overdue_enabled and warning_state | trim == "") }}'
+    then:
+      - stop: Enter different, non-empty open and closed states and a non-empty warning state.
+        error: true
+  - variables:
+      event: '{{ trigger.id }}'
+      expected: '{{ {"opened": open_state, "closed": closed_state, "overdue": warning_state}[trigger.id] }}'
+      state_changed: '{{ trigger.to_state.last_changed.isoformat() }}'
+      enabled: '{{ {"opened": opened_enabled, "closed": closed_enabled, "overdue": overdue_enabled}[trigger.id] }}'
+      message: '{{ {"opened": opened_message, "closed": closed_message, "overdue": overdue_message}[trigger.id] }}'
+      count: '{{ overdue_count if trigger.id == "overdue" else 1 }}'
   - condition: template
-    value_template: '{{ trigger is not defined or trigger.id is not defined or trigger.id not in ["opened", "closed", "overdue"] }}'
-  then:
-  - stop: Test this automation by opening or closing the contact sensor, not by running actions manually.
-    error: true
-- variables:
-    event: '{{ trigger.id }}'
-    expected: '{{ "off" if trigger.id == "closed" else "on" }}'
-    state_changed: '{{ trigger.to_state.last_changed.isoformat() }}'
-- variables:
-    enabled: '{{ {"opened": opened_enabled, "closed": closed_enabled, "overdue": overdue_enabled}[event] }}'
-    discord: '{{ {"opened": opened_discord, "closed": closed_discord, "overdue": overdue_discord}[event] }}'
-    message: '{{ {"opened": opened_message, "closed": closed_message, "overdue": overdue_message}[event] }}'
-    sound: '{{ {"opened": opened_sound, "closed": closed_sound, "overdue": overdue_sound}[event] }}'
-    tts: '{{ {"opened": opened_tts, "closed": closed_tts, "overdue": overdue_tts}[event] }}'
-    media: '{{ {"opened": opened_media, "closed": closed_media, "overdue": overdue_media}[event] }}'
-    count: '{{ overdue_count if event == "overdue" else 1 }}'
-    seconds: '{{ overdue_seconds }}'
-- condition: template
-  value_template: '{{ enabled and (discord and webhook | trim != "" or sound != "none") }}'
-- repeat:
-    while:
-    - condition: template
-      value_template: '{{ is_state(contact, expected) and states[contact].last_changed.isoformat() == state_changed
-        }}'
-    - condition: template
-      value_template: '{{ count | int == 0 or repeat.index <= count | int }}'
-    sequence:
-    - variables:
-        elapsed_seconds: '{{ [0, (as_timestamp(now()) - as_timestamp(state_changed)) | int] | max }}'
-    - variables:
-        elapsed_minutes: '{{ elapsed_seconds | int // 60 }}'
-        remaining_seconds: '{{ elapsed_seconds | int % 60 }}'
-    - variables:
-        elapsed_duration: >-
-          {%- if elapsed_minutes | int > 0 -%}
-            {{ elapsed_minutes }} minute{{ "s" if elapsed_minutes | int != 1 else "" }}
-            {%- if remaining_seconds | int > 0 %} {{ remaining_seconds }} second{{ "s" if remaining_seconds | int != 1 else "" }}{% endif -%}
-          {%- else -%}
-            {{ remaining_seconds }} second{{ "s" if remaining_seconds | int != 1 else "" }}
-          {%- endif -%}
-    - variables:
-        rendered_message: '{{ message | replace("{minutes}", elapsed_minutes | string) | replace("{seconds}", elapsed_seconds | string) | replace("{duration}", elapsed_duration) }}'
-        rendered_tts: '{{ tts | replace("{minutes}", elapsed_minutes | string) | replace("{seconds}", elapsed_seconds | string) | replace("{duration}", elapsed_duration) }}'
-        discord_response: {}
-    - if:
+    value_template: '{{ enabled and (webhook | trim != "" or tts_enabled) }}'
+  - if:
       - condition: template
-        value_template: '{{ discord and webhook | trim != "" }}'
-      then:
-      - action: rest_command.device_alert_discord
-        data:
-          webhook_url: '{{ webhook }}'
-          message: '{{ rendered_message }}'
-        response_variable: discord_response
-        continue_on_error: true
-      - if:
+        value_template: '{{ message | trim == "" or (tts_enabled and (tts_provider | trim == "" or speakers | length == 0 or tts_message | trim == "")) }}'
+    then:
+      - stop: Enter a message. For TTS, select a provider, at least one device and a TTS message.
+        error: true
+  - repeat:
+      while:
         - condition: template
-          value_template: '{{ discord_response is mapping and discord_response.status is defined and not (200 <= discord_response.status | int < 300) }}'
-        then:
-        - action: system_log.write
-          data:
-            level: error
-            message: 'Garage door {{ event }} Discord delivery failed: HTTP {{ discord_response.status }}.'
-    - variables:
-        players: '{{ speakers if speakers | length > 0 else ([media.entity_id] if sound == "media" and media is
-          mapping and media.entity_id is defined else []) }}'
-    - if:
-      - condition: template
-        value_template: '{{ sound != "none" and players | length > 0 and is_state(contact, expected) and states[contact].last_changed.isoformat() == state_changed }}'
-      then:
-      - if:
+          value_template: '{{ is_state(contact, expected) and states[contact].last_changed.isoformat() == state_changed }}'
         - condition: template
-          value_template: '{{ sound == "tts" and (tts_provider | length != 1 or rendered_tts | trim == "") }}'
-        then:
-        - stop: Select exactly one TTS provider and enter a non-empty TTS announcement for this event.
-          error: true
-      - action: media_player.volume_set
-        target:
-          entity_id: '{{ players }}'
-        data:
-          volume_level: '{{ volume }}'
-        continue_on_error: true
-      - choose:
-        - conditions:
-          - condition: template
-            value_template: '{{ sound == "tts" and tts_provider | length > 0 and tts | trim != "" }}'
-          sequence:
-          - repeat:
-              for_each: '{{ players }}'
-              sequence:
-              - condition: template
-                value_template: '{{ is_state(contact, expected) and states[contact].last_changed.isoformat() == state_changed }}'
-              - action: tts.speak
-                target:
-                  entity_id: '{{ tts_provider[0] }}'
-                data:
-                  media_player_entity_id: '{{ repeat.item }}'
-                  message: '{{ rendered_tts }}'
-                continue_on_error: true
-        - conditions:
-          - condition: template
-            value_template: '{{ sound == "media" and media is mapping and media.media_content_id is defined }}'
-          sequence:
-          - action: media_player.play_media
-            target:
-              entity_id: '{{ players }}'
-            data:
-              media_content_id: '{{ media.media_content_id }}'
-              media_content_type: '{{ media.media_content_type }}'
-            continue_on_error: true
-    - if:
-      - condition: template
-        value_template: '{{ count | int == 0 or repeat.index < count | int }}'
-      then:
-      - wait_template: '{{ not is_state(contact, expected) or states[contact].last_changed.isoformat() != state_changed
-          }}'
-        timeout:
-          seconds: '{{ seconds | int }}'
-        continue_on_timeout: true
+          value_template: '{{ count | int == 0 or repeat.index <= count | int }}'
+      sequence:
+        - variables:
+            elapsed_minutes: '{{ [0, ((as_timestamp(now()) - as_timestamp(state_changed)) / 60) | int] | max }}'
+            discord_response: {}
+        - variables:
+            notification: '{{ message | replace("{minutes}", elapsed_minutes | string) }}'
+        - variables:
+            speech: '{{ tts_message | replace("{message}", notification) | replace("{minutes}", elapsed_minutes | string) }}'
+        - if:
+            - condition: template
+              value_template: '{{ webhook | trim != "" }}'
+          then:
+            - action: rest_command.device_alert_discord
+              data:
+                webhook_url: '{{ webhook }}'
+                message: '{{ notification }}'
+              response_variable: discord_response
+              continue_on_error: true
+            - if:
+                - condition: template
+                  value_template: '{{ discord_response is mapping and discord_response.status is defined and not (200 <= discord_response.status | int < 300) }}'
+              then:
+                - action: system_log.write
+                  data:
+                    level: error
+                    message: 'Garage door {{ event }} Discord delivery failed: HTTP {{ discord_response.status }}.'
+        - if:
+            - condition: template
+              value_template: '{{ tts_enabled and is_state(contact, expected) and states[contact].last_changed.isoformat() == state_changed }}'
+          then:
+            - action: media_player.volume_set
+              target:
+                entity_id: !input speakers
+              data:
+                volume_level: !input volume
+              continue_on_error: true
+            - repeat:
+                for_each: !input speakers
+                sequence:
+                  - condition: template
+                    value_template: '{{ is_state(contact, expected) and states[contact].last_changed.isoformat() == state_changed }}'
+                  - action: tts.speak
+                    target:
+                      entity_id: '{{ tts_provider }}'
+                    data:
+                      media_player_entity_id: '{{ repeat.item }}'
+                      message: '{{ speech }}'
+                    continue_on_error: true
+        - if:
+            - condition: template
+              value_template: '{{ count | int == 0 or repeat.index < count | int }}'
+          then:
+            - wait_template: '{{ not is_state(contact, expected) or states[contact].last_changed.isoformat() != state_changed }}'
+              timeout:
+                seconds: !input overdue_seconds
+              continue_on_timeout: true
+mode: parallel
+max: 20
