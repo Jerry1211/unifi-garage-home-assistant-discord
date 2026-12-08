@@ -1,8 +1,44 @@
 blueprint:
-  name: Garage Door Contact Monitor v5 - Discord, TTS and Media Picker
-  description: 'Three independent contact events: opened, closed, and left open. One Discord webhook, per-event
-    messages, repeat counts and seconds, TTS or media browser. Requires rest_command.device_alert_discord only for
-    Discord.'
+  name: Garage Door Contact Monitor - Discord and Google Home TTS
+  description: |
+    Send one notification when the contact opens (off -> on) or closes (on -> off).
+    After the open-duration threshold, send overdue notifications with the actual
+    elapsed open time. Only overdue notifications repeat; closing the door or
+    starting a new contact state cancels the old repeats.
+
+    Minutes and seconds are added together for the threshold. Overdue count is
+    the total number of notifications: 3 means the first alert plus 2 repeats;
+    0 means repeat until the door changes state. Discord and sound use the same
+    count and interval. Messages support {minutes} (whole elapsed minutes),
+    {seconds} (total elapsed seconds), and {duration} (minutes and seconds).
+    Elapsed time is recalculated before every notification.
+
+    Select multiple Google Cast media players and one installed TTS provider.
+    Choose Text to speech for each event that should speak. No selected speakers
+    disables TTS. Google Home devices must be able to reach Home Assistant's
+    local URL. Saved media playback remains optional.
+
+    For Discord, merge this into Home Assistant's configuration.yaml under the
+    existing rest_command key (do not duplicate that key), check configuration,
+    and restart Home Assistant:
+
+    ```yaml
+    rest_command:
+      device_alert_discord:
+        url: '{{ webhook_url }}'
+        method: POST
+        content_type: application/json
+        payload: '{{ {"content": message} | to_json }}'
+    ```
+
+    Verify rest_command.device_alert_discord in Developer Tools > Actions.
+    Leave the webhook blank to disable Discord. Webhook URLs are credentials;
+    keep configured automations and traces private. Delivery errors are logged.
+    The open timer resets on automation reload or Home Assistant restart.
+    Open and overdue sound can overlap; use an interval longer than the speech.
+    Manual Run actions is not a test; test by changing the contact state.
+    When updating an older automation, remove the obsolete opened_count,
+    opened_seconds, closed_count and closed_seconds inputs from its YAML.
   domain: automation
   homeassistant:
     min_version: 2024.10.0
@@ -18,15 +54,27 @@ blueprint:
               filter:
               - domain: binary_sensor
         open_minutes:
-          name: Door left open for
+          name: Open-duration threshold - minutes
+          description: Added to the seconds below. Use 0 for a seconds-only threshold.
           default: 5
           selector:
             number:
-              min: 1
+              min: 0
               max: 1440
               step: 1
               mode: box
               unit_of_measurement: min
+        open_seconds:
+          name: Open-duration threshold - seconds
+          description: Added to the minutes above. For 30 seconds, set minutes to 0 and seconds to 30.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 86400
+              step: 1
+              mode: box
+              unit_of_measurement: s
     delivery:
       name: 2. Discord and speakers
       collapsed: false
@@ -35,7 +83,8 @@ blueprint:
           name: Discord webhook URL
           default: ''
           selector:
-            text: {}
+            text:
+              type: password
         speakers:
           name: Google Home speakers
           default: []
@@ -83,7 +132,7 @@ blueprint:
             text: {}
         opened_sound:
           name: Sound type
-          default: none
+          default: tts
           selector:
             select:
               options:
@@ -106,26 +155,6 @@ blueprint:
             media: {}
           description: Open the media browser and choose your saved audio file. If no shared speakers are selected,
             use the player chosen in this picker.
-        opened_count:
-          name: Number of sends / plays (0 = infinite)
-          default: 1
-          selector:
-            number:
-              min: 0
-              max: 1000
-              step: 1
-              mode: box
-              unit_of_measurement: times
-        opened_seconds:
-          name: Seconds between repeats
-          default: 10
-          selector:
-            number:
-              min: 1
-              max: 3600
-              step: 1
-              mode: box
-              unit_of_measurement: s
     closed:
       name: 4. Door closed
       collapsed: true
@@ -147,7 +176,7 @@ blueprint:
             text: {}
         closed_sound:
           name: Sound type
-          default: none
+          default: tts
           selector:
             select:
               options:
@@ -170,26 +199,6 @@ blueprint:
             media: {}
           description: Open the media browser and choose your saved audio file. If no shared speakers are selected,
             use the player chosen in this picker.
-        closed_count:
-          name: Number of sends / plays (0 = infinite)
-          default: 1
-          selector:
-            number:
-              min: 0
-              max: 1000
-              step: 1
-              mode: box
-              unit_of_measurement: times
-        closed_seconds:
-          name: Seconds between repeats
-          default: 10
-          selector:
-            number:
-              min: 1
-              max: 3600
-              step: 1
-              mode: box
-              unit_of_measurement: s
     overdue:
       name: 5. Door left open
       collapsed: true
@@ -206,7 +215,8 @@ blueprint:
             boolean: {}
         overdue_message:
           name: Discord message
-          default: Warning. The garage door has been left open.
+          description: Use {duration}, {minutes}, or {seconds} for the actual elapsed open time.
+          default: The garage door has been open for {duration}.
           selector:
             text: {}
         overdue_sound:
@@ -224,7 +234,8 @@ blueprint:
               mode: dropdown
         overdue_tts:
           name: TTS announcement
-          default: Warning. The garage door has been left open.
+          description: Use {duration}, {minutes}, or {seconds} for the actual elapsed open time.
+          default: The garage door has been open for {duration}.
           selector:
             text: {}
         overdue_media:
@@ -235,7 +246,8 @@ blueprint:
           description: Open the media browser and choose your saved audio file. If no shared speakers are selected,
             use the player chosen in this picker.
         overdue_count:
-          name: Number of sends / plays (0 = infinite)
+          name: Total overdue notifications (0 = until closed)
+          description: Includes the first alert. 3 sends once at the threshold, then repeats twice.
           default: 1
           selector:
             number:
@@ -259,6 +271,7 @@ max: 20
 variables:
   contact: !input 'contact'
   open_minutes: !input 'open_minutes'
+  open_seconds: !input 'open_seconds'
   webhook: !input 'webhook'
   speakers: !input 'speakers'
   tts_provider: !input 'tts_provider'
@@ -269,16 +282,12 @@ variables:
   opened_sound: !input 'opened_sound'
   opened_tts: !input 'opened_tts'
   opened_media: !input 'opened_media'
-  opened_count: !input 'opened_count'
-  opened_seconds: !input 'opened_seconds'
   closed_enabled: !input 'closed_enabled'
   closed_discord: !input 'closed_discord'
   closed_message: !input 'closed_message'
   closed_sound: !input 'closed_sound'
   closed_tts: !input 'closed_tts'
   closed_media: !input 'closed_media'
-  closed_count: !input 'closed_count'
-  closed_seconds: !input 'closed_seconds'
   overdue_enabled: !input 'overdue_enabled'
   overdue_discord: !input 'overdue_discord'
   overdue_message: !input 'overdue_message'
@@ -303,14 +312,20 @@ triggers:
   to: 'on'
   for:
     minutes: !input 'open_minutes'
+    seconds: !input 'open_seconds'
   id: overdue
 conditions: []
 actions:
+- if:
+  - condition: template
+    value_template: '{{ trigger is not defined or trigger.id is not defined or trigger.id not in ["opened", "closed", "overdue"] }}'
+  then:
+  - stop: Test this automation by opening or closing the contact sensor, not by running actions manually.
+    error: true
 - variables:
-    event: '{{ trigger.id if trigger is defined and trigger.id is defined else "overdue" }}'
-    expected: '{{ "off" if trigger is defined and trigger.id == "closed" else "on" }}'
-    state_changed: '{{ trigger.to_state.last_changed.isoformat() if trigger is defined and trigger.to_state is defined
-      and trigger.to_state is not none else states[contact].last_changed.isoformat() }}'
+    event: '{{ trigger.id }}'
+    expected: '{{ "off" if trigger.id == "closed" else "on" }}'
+    state_changed: '{{ trigger.to_state.last_changed.isoformat() }}'
 - variables:
     enabled: '{{ {"opened": opened_enabled, "closed": closed_enabled, "overdue": overdue_enabled}[event] }}'
     discord: '{{ {"opened": opened_discord, "closed": closed_discord, "overdue": overdue_discord}[event] }}'
@@ -318,8 +333,8 @@ actions:
     sound: '{{ {"opened": opened_sound, "closed": closed_sound, "overdue": overdue_sound}[event] }}'
     tts: '{{ {"opened": opened_tts, "closed": closed_tts, "overdue": overdue_tts}[event] }}'
     media: '{{ {"opened": opened_media, "closed": closed_media, "overdue": overdue_media}[event] }}'
-    count: '{{ {"opened": opened_count, "closed": closed_count, "overdue": overdue_count}[event] }}'
-    seconds: '{{ {"opened": opened_seconds, "closed": closed_seconds, "overdue": overdue_seconds}[event] }}'
+    count: '{{ overdue_count if event == "overdue" else 1 }}'
+    seconds: '{{ overdue_seconds }}'
 - condition: template
   value_template: '{{ enabled and (discord and webhook | trim != "" or sound != "none") }}'
 - repeat:
@@ -330,6 +345,23 @@ actions:
     - condition: template
       value_template: '{{ count | int == 0 or repeat.index <= count | int }}'
     sequence:
+    - variables:
+        elapsed_seconds: '{{ [0, (as_timestamp(now()) - as_timestamp(state_changed)) | int] | max }}'
+    - variables:
+        elapsed_minutes: '{{ elapsed_seconds | int // 60 }}'
+        remaining_seconds: '{{ elapsed_seconds | int % 60 }}'
+    - variables:
+        elapsed_duration: >-
+          {%- if elapsed_minutes | int > 0 -%}
+            {{ elapsed_minutes }} minute{{ "s" if elapsed_minutes | int != 1 else "" }}
+            {%- if remaining_seconds | int > 0 %} {{ remaining_seconds }} second{{ "s" if remaining_seconds | int != 1 else "" }}{% endif -%}
+          {%- else -%}
+            {{ remaining_seconds }} second{{ "s" if remaining_seconds | int != 1 else "" }}
+          {%- endif -%}
+    - variables:
+        rendered_message: '{{ message | replace("{minutes}", elapsed_minutes | string) | replace("{seconds}", elapsed_seconds | string) | replace("{duration}", elapsed_duration) }}'
+        rendered_tts: '{{ tts | replace("{minutes}", elapsed_minutes | string) | replace("{seconds}", elapsed_seconds | string) | replace("{duration}", elapsed_duration) }}'
+        discord_response: {}
     - if:
       - condition: template
         value_template: '{{ discord and webhook | trim != "" }}'
@@ -337,15 +369,30 @@ actions:
       - action: rest_command.device_alert_discord
         data:
           webhook_url: '{{ webhook }}'
-          message: '{{ message | replace("{minutes}", open_minutes | string) }}'
+          message: '{{ rendered_message }}'
+        response_variable: discord_response
         continue_on_error: true
+      - if:
+        - condition: template
+          value_template: '{{ discord_response is mapping and discord_response.status is defined and not (200 <= discord_response.status | int < 300) }}'
+        then:
+        - action: system_log.write
+          data:
+            level: error
+            message: 'Garage door {{ event }} Discord delivery failed: HTTP {{ discord_response.status }}.'
     - variables:
         players: '{{ speakers if speakers | length > 0 else ([media.entity_id] if sound == "media" and media is
           mapping and media.entity_id is defined else []) }}'
     - if:
       - condition: template
-        value_template: '{{ sound != "none" and players | length > 0 }}'
+        value_template: '{{ sound != "none" and players | length > 0 and is_state(contact, expected) and states[contact].last_changed.isoformat() == state_changed }}'
       then:
+      - if:
+        - condition: template
+          value_template: '{{ sound == "tts" and (tts_provider | length != 1 or rendered_tts | trim == "") }}'
+        then:
+        - stop: Select exactly one TTS provider and enter a non-empty TTS announcement for this event.
+          error: true
       - action: media_player.volume_set
         target:
           entity_id: '{{ players }}'
@@ -360,12 +407,14 @@ actions:
           - repeat:
               for_each: '{{ players }}'
               sequence:
+              - condition: template
+                value_template: '{{ is_state(contact, expected) and states[contact].last_changed.isoformat() == state_changed }}'
               - action: tts.speak
                 target:
                   entity_id: '{{ tts_provider[0] }}'
                 data:
                   media_player_entity_id: '{{ repeat.item }}'
-                  message: '{{ tts | replace("{minutes}", open_minutes | string) }}'
+                  message: '{{ rendered_tts }}'
                 continue_on_error: true
         - conditions:
           - condition: template
